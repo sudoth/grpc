@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,8 +33,11 @@ import (
 func main() {
 	grpcPort := flag.Int("grpc-port", 50051, "gRPC server port")
 	httpPort := flag.Int("http-port", 8080, "HTTP gateway port")
-	postgresDSN := flag.String("postgres-dsn", "host=localhost user=blog_user password=blog_password dbname=blog port=5432 sslmode=disable", "PostgreSQL DSN")
-	redisAddr := flag.String("redis-addr", "localhost:6379", "Redis address")
+
+	postgresDSN := flag.String("postgres-dsn",
+		"host=postgres user=blog_user password=blog_password dbname=blog port=5432 sslmode=disable",
+		"PostgreSQL DSN")
+	redisAddr := flag.String("redis-addr", "redis:6379", "Redis address")
 	flag.Parse()
 
 	// Инициализируем логгер
@@ -61,6 +65,8 @@ func main() {
 func initPostgres(dsn string) *gorm.DB {
 	var db *gorm.DB
 	var err error
+
+	log.Printf("Connecting to PostgreSQL with DSN: %s", dsn)
 
 	// Пытаемся подключиться с ретраями
 	for i := 0; i < 10; i++ {
@@ -95,6 +101,8 @@ func initPostgres(dsn string) *gorm.DB {
 
 // Инициализация Redis
 func initRedis(addr string) *redis.Client {
+	log.Printf("Connecting to Redis at: %s", addr)
+
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
 		Password:     "", // no password set
@@ -219,8 +227,13 @@ func startHTTPGateway(grpcPort, httpPort int) {
 
 	opts := []grpc.DialOption{grpc.WithInsecure()}
 
+	grpcEndpoint := fmt.Sprintf("blog-service:%d", grpcPort)
+	if os.Getenv("DOCKER_ENV") == "" {
+		grpcEndpoint = fmt.Sprintf("localhost:%d", grpcPort)
+	}
+
 	// Прокси для REST-запросов через gRPC Gateway
-	err := pb.RegisterBlogServiceHandlerFromEndpoint(ctx, mux, fmt.Sprintf("localhost:%d", grpcPort), opts)
+	err := pb.RegisterBlogServiceHandlerFromEndpoint(ctx, mux, grpcEndpoint, opts)
 	if err != nil {
 		log.Fatalf("Failed to start HTTP gateway: %v", err)
 	}
