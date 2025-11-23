@@ -19,9 +19,10 @@ import (
 	"google.golang.org/grpc/reflection"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	gormlogger "gorm.io/gorm/logger"
 
 	pb "github.com/sudoth/grpc/api"
+	applogger "github.com/sudoth/grpc/internal/logger"
 	"github.com/sudoth/grpc/internal/middleware"
 	"github.com/sudoth/grpc/internal/models"
 	"github.com/sudoth/grpc/internal/repository"
@@ -35,6 +36,12 @@ func main() {
 	redisAddr := flag.String("redis-addr", "localhost:6379", "Redis address")
 	flag.Parse()
 
+	// Инициализируем логгер
+	if err := applogger.Init(); err != nil {
+		log.Fatalf("Failed to initialize logger: %v", err)
+	}
+	defer applogger.Log.Sync()
+
 	// Инициализируем базы данных
 	db := initPostgres(*postgresDSN)
 	redisClient := initRedis(*redisAddr)
@@ -43,13 +50,10 @@ func main() {
 	postgresRepo := repository.NewPostgresRepository(db)
 	redisRepo := repository.NewRedisRepository(redisClient)
 
-	// Создаем Redis логгер для middleware
-	redisLogger := middleware.NewRedisLogger(redisClient)
-
 	// Создаем сервис с зависимостями
 	blogService := service.NewBlogService(postgresRepo, redisRepo)
 
-	go startGRPCServer(*grpcPort, blogService, redisLogger)
+	go startGRPCServer(*grpcPort, blogService)
 	startHTTPGateway(*grpcPort, *httpPort)
 }
 
@@ -61,7 +65,7 @@ func initPostgres(dsn string) *gorm.DB {
 	// Пытаемся подключиться с ретраями
 	for i := 0; i < 10; i++ {
 		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Info),
+			Logger: gormlogger.Default.LogMode(gormlogger.Info),
 		})
 		if err == nil {
 			break
@@ -170,7 +174,7 @@ func createTestData(db *gorm.DB) {
 }
 
 // gRPC сервер
-func startGRPCServer(port int, blogService *service.BlogService, redisLogger *middleware.RedisLogger) {
+func startGRPCServer(port int, blogService *service.BlogService) {
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		log.Fatalf("Failed to listen: %v", err)
@@ -178,9 +182,8 @@ func startGRPCServer(port int, blogService *service.BlogService, redisLogger *mi
 
 	s := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(
-			middleware.LoggingInterceptor,              // Логирование в консоль
-			middleware.MetricsInterceptor,              // Логирование в Prometheus
-			createRedisLoggingInterceptor(redisLogger), // Логирование в Redis
+			middleware.LoggingInterceptor, // Логирование gRPC запросов в консоль
+			middleware.MetricsInterceptor, // Сбор метрик Prometheus
 		),
 	)
 	pb.RegisterBlogServiceServer(s, blogService)
@@ -241,26 +244,9 @@ func startHTTPGateway(grpcPort, httpPort int) {
 	addr := fmt.Sprintf(":%d", httpPort)
 	log.Printf("HTTP gateway listening on %s", addr)
 	log.Printf("Swagger UI available at http://localhost:%d/swagger/index.html", httpPort)
+	log.Printf("Metrics available at http://localhost:%d/metrics", httpPort)
 
 	if err := http.ListenAndServe(addr, mainMux); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
-	}
-}
-
-// Cоздаем интерцептор для логирования в Redis
-func createRedisLoggingInterceptor(redisLogger *middleware.RedisLogger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-		start := time.Now()
-
-		userID := "anonymous"
-		if md, ok := metadata.FromIncomingContext(ctx); ok {
-			if userIDs := md.Get("x-user-id"); len(userIDs) > 0 {
-				userID = userIDs[0]
-			}
-		}
-
-		resp, err := handler(ctx, req)
-		redisLogger.LogRequest(ctx, info.FullMethod, userID, start, err)
-		return resp, err
 	}
 }

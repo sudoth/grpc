@@ -228,31 +228,16 @@ curl -X POST "http://localhost:8080/v1/posts" \
   -d '{"body": "Тест логирования"}' | jq
 
 # Лайкнуть пост
-curl -X POST "http://localhost:8080/v1/posts/invalid-id:like" \
+curl -X POST "http://localhost:8080/v1/posts/ef21f5ea-2716-497d-a512-753b80a509a2:like" \
   -H "Content-Type: application/json" \
-  -H "x-user-id: test-user-123" \
+  -H "x-user-id: a24d1dca-73d6-437d-8714-8e5933fcf0ab" \
   -d '{}' | jq
 ```
 
 Вот пример логгирования в консоль
 ![alt text](cache/logdb.png)
 
-Для проверки логгирования Redis, если нужно посомтреть конкретный лог, то выполняем последнюю комманду с заранее известныйм айдишником:
-
-```bash
-# Подключение к Redis
-redis-cli
-
-# Просмотр всех логи
-127.0.0.1:6379> KEYS "request_log:*"
-
-# Посмотр конкретного лога
-127.0.0.1:6379> GET "request_log:/blog.v1.BlogService/GetPosts:1763034474706958939"
-```
-
-![alt text](cache/logred.png)
-
-Для проверки логов редиса, нужно пройти по `http://localhost:8080/metrics`, там будут лежать все логи.
+Для проверки метрик Prometheus:, нужно пройти по `http://localhost:8080/metrics`, там будут лежать все логи.
 
 ![alt text](cache/loglog.png)
 
