@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	httpSwagger "github.com/swaggo/http-swagger"
 	"google.golang.org/grpc"
@@ -18,9 +19,11 @@ import (
 	"google.golang.org/grpc/reflection"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	gormlogger "gorm.io/gorm/logger"
 
 	pb "github.com/sudoth/grpc/api"
+	applogger "github.com/sudoth/grpc/internal/logger"
+	"github.com/sudoth/grpc/internal/middleware"
 	"github.com/sudoth/grpc/internal/models"
 	"github.com/sudoth/grpc/internal/repository"
 	"github.com/sudoth/grpc/internal/service"
@@ -32,6 +35,12 @@ func main() {
 	postgresDSN := flag.String("postgres-dsn", "host=localhost user=blog_user password=blog_password dbname=blog port=5432 sslmode=disable", "PostgreSQL DSN")
 	redisAddr := flag.String("redis-addr", "localhost:6379", "Redis address")
 	flag.Parse()
+
+	// Инициализируем логгер
+	if err := applogger.Init(); err != nil {
+		log.Fatalf("Failed to initialize logger: %v", err)
+	}
+	defer applogger.Log.Sync()
 
 	// Инициализируем базы данных
 	db := initPostgres(*postgresDSN)
@@ -56,7 +65,7 @@ func initPostgres(dsn string) *gorm.DB {
 	// Пытаемся подключиться с ретраями
 	for i := 0; i < 10; i++ {
 		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Info),
+			Logger: gormlogger.Default.LogMode(gormlogger.Info),
 		})
 		if err == nil {
 			break
@@ -171,10 +180,14 @@ func startGRPCServer(port int, blogService *service.BlogService) {
 		log.Fatalf("Failed to listen: %v", err)
 	}
 
-	s := grpc.NewServer()
+	s := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(
+			middleware.LoggingInterceptor, // Логирование gRPC запросов в консоль
+			middleware.MetricsInterceptor, // Сбор метрик Prometheus
+		),
+	)
 	pb.RegisterBlogServiceServer(s, blogService)
 
-	// Добавим рефлексию
 	reflection.Register(s)
 
 	log.Printf("gRPC server listening on :%d", port)
@@ -212,24 +225,28 @@ func startHTTPGateway(grpcPort, httpPort int) {
 		log.Fatalf("Failed to start HTTP gateway: %v", err)
 	}
 
-	muxSwagger := http.NewServeMux()
-	muxSwagger.Handle("/", mux)
+	mainMux := http.NewServeMux()
+	mainMux.Handle("/", mux)
 
 	// Swagger UI
-	muxSwagger.Handle("/swagger/", httpSwagger.Handler(
+	mainMux.Handle("/swagger/", httpSwagger.Handler(
 		httpSwagger.URL(fmt.Sprintf("http://localhost:%d/swagger/doc.json", httpPort)),
 	))
 
+	// Метрики Prometheus
+	mainMux.Handle("/metrics", promhttp.Handler())
+
 	// Сам swagger.json
-	muxSwagger.HandleFunc("/swagger/doc.json", func(w http.ResponseWriter, r *http.Request) {
+	mainMux.HandleFunc("/swagger/doc.json", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./api/blog.swagger.json")
 	})
 
 	addr := fmt.Sprintf(":%d", httpPort)
 	log.Printf("HTTP gateway listening on %s", addr)
 	log.Printf("Swagger UI available at http://localhost:%d/swagger/index.html", httpPort)
+	log.Printf("Metrics available at http://localhost:%d/metrics", httpPort)
 
-	if err := http.ListenAndServe(addr, muxSwagger); err != nil {
+	if err := http.ListenAndServe(addr, mainMux); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
 	}
 }

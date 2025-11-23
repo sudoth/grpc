@@ -211,3 +211,34 @@ for _, postID := range postIDs {
 }
 _, err := pipe.Exec(ctx) # один вызов
 ```
+
+## Отсчет к дз3:
+
+Дз небольшое и не затрагивает функционал проекта, только немного изменяет его. Вместе со стартом сервера будем логгировать запросы в консоль, собирать метрики в prometheus
+
+Для проверки логгирования в консоли, можно дать серверу запросы и увидеть логи, например:
+```bash
+# Запрос всех постов
+curl "http://localhost:8080/v1/posts?limit=5" | jq
+
+# Сделать пост
+curl -X POST "http://localhost:8080/v1/posts" \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: test-user-123" \
+  -d '{"body": "Тест логирования"}' | jq
+
+# Лайкнуть пост
+curl -X POST "http://localhost:8080/v1/posts/ef21f5ea-2716-497d-a512-753b80a509a2:like" \
+  -H "Content-Type: application/json" \
+  -H "x-user-id: a24d1dca-73d6-437d-8714-8e5933fcf0ab" \
+  -d '{}' | jq
+```
+
+Вот пример логгирования в консоль, в консоли в начале лога написанно чего это лог, gRPC или Redis'a.
+![alt text](cache/logdb.png)
+
+Для проверки метрик Prometheus:, нужно пройти по `http://localhost:8080/metrics`, там будут лежать все логи.
+
+![alt text](cache/loglog.png)
+
+Видим, что все запросы попадают в bucket "le=0.005". Ошибки в like и unlike потому, что я намеренно ставил два лайка и убирал два лайка с одного и того же аккаунта.
