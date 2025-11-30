@@ -242,3 +242,15 @@ curl -X POST "http://localhost:8080/v1/posts/ef21f5ea-2716-497d-a512-753b80a509a
 ![alt text](cache/loglog.png)
 
 Видим, что все запросы попадают в bucket "le=0.005". Ошибки в like и unlike потому, что я намеренно ставил два лайка и убирал два лайка с одного и того же аккаунта.
+
+## Отсчет к дз4:
+
+Докеризируем наш сервис, для этого напишем Dockerfile и docker-compose.yml, после чего нужно исполнить
+
+```bash
+sudo docker-compose up -build
+```
+
+После чего сервис скомпилируется в бинарник и запустится в контейнере:
+
+![alt text](cache/loglog.png)
