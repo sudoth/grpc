@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	pb "github.com/sudoth/grpc/api"
 	"github.com/sudoth/grpc/internal/models"
-	"github.com/sudoth/grpc/internal/repository"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -16,12 +15,12 @@ import (
 
 type BlogService struct {
 	pb.UnimplementedBlogServiceServer
-	postgresRepo *repository.PostgresRepository
-	redisRepo    *repository.RedisRepository
+	postgresRepo PostgresRepo
+	redisRepo    RedisRepo
 }
 
 // Конструктор
-func NewBlogService(postgresRepo *repository.PostgresRepository, redisRepo *repository.RedisRepository) *BlogService {
+func NewBlogService(postgresRepo PostgresRepo, redisRepo RedisRepo) *BlogService {
 	return &BlogService{
 		postgresRepo: postgresRepo,
 		redisRepo:    redisRepo,
