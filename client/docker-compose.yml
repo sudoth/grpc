@@ -1,0 +1,8 @@
+services:
+  blog-client:
+    build:
+      context: ..
+      dockerfile: client/Dockerfile
+    depends_on:
+      - blog-service
+    restart: "no"
